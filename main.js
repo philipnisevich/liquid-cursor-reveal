@@ -8,6 +8,7 @@
 // Written from scratch on three.js. No assets or code from the original site.
 
 import * as THREE from 'three';
+import { PORTRAIT_SRC, HELMET_SRC } from './images.js';
 
 const CONFIG = {
   simResolution: 160,       // velocity/pressure grid (short side)
@@ -525,7 +526,7 @@ function main() {
     blit(compositeMat, null);
   }
 
-  Promise.all([loadTexture('./portrait.jpg'), loadTexture('./helmet.jpg')]).then(([base, reveal]) => {
+  Promise.all([loadTexture(PORTRAIT_SRC), loadTexture(HELMET_SRC)]).then(([base, reveal]) => {
     if (!base || !reveal) { fail(); return; }
     compositeMat.uniforms.tBase.value = base;
     compositeMat.uniforms.tReveal.value = reveal;
