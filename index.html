@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>liquid cursor reveal</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0a0a;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .ui {
+    position: fixed;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    color: rgba(255, 255, 255, 0.55);
+    text-transform: lowercase;
+    letter-spacing: 0.12em;
+    z-index: 2;
+  }
+  .ui.top {
+    top: 30px;
+    text-align: center;
+    font-size: 17px;
+    color: rgba(255, 255, 255, 0.9);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+  }
+  .ui.bottom {
+    bottom: 26px;
+    text-align: center;
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.75);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+  }
+  .ui a { color: rgba(255,255,255,0.45); pointer-events: auto; }
+  #fallback {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255,255,255,0.6);
+    font-size: 14px;
+    text-align: center;
+    padding: 2rem;
+    z-index: 3;
+  }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" } }
+</script>
+</head>
+<body>
+  <div id="app"></div>
+  <div class="ui top">liquid cursor reveal</div>
+  <div class="ui bottom">move your cursor / drag to tear the surface</div>
+  <div id="fallback">this demo needs WebGL2 with float render targets.</div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
