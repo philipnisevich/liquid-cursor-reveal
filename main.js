@@ -15,13 +15,15 @@ const CONFIG = {
   dyeResolution: 768,       // density field resolution (short side)
   dt: 0.014,                // fixed timestep, matches the original's 0.014
   pressureIterations: 22,
-  curl: 8,                  // vorticity confinement strength
+  curl: 22,                 // vorticity confinement: swirls the trail into eddies
   velocityDissipation: 0.96,
-  densityDissipation: 0.965, // ~ the original's 0.96: how fast the reveal heals
+  densityDissipation: 0.972, // ~ the original's 0.96: how fast the reveal heals
   mouseForce: 6000,         // applied to the uv delta directly (per frame)
-  splatRadius: 0.0045,      // gaussian splat radius (uv^2 units)
-  splatAmount: 1.0,         // dye injected per frame of movement
-  threshold: 0.06,          // step() cutoff for the mask (~ original's 0.1)
+  splatRadius: 0.010,       // gaussian splat radius (uv^2 units): broad brush
+  splatAmount: 1.2,         // dye injected per frame of movement
+  threshold: 0.07,          // step() cutoff for the mask (~ original's 0.1)
+  edgeNoise: 0.85,          // per-pixel threshold wobble: ragged torn edge
+  edgeNoiseScale: 8.0,      // spatial frequency of the largest edge lobes
   refract: 0.00015,         // uv distortion inside the revealed region
 };
 
@@ -196,12 +198,35 @@ const COMPOSITE_FRAG = /* glsl */ `
   uniform vec2 coverScale;   // maps screen uv -> image uv (cover fit)
   uniform float threshold;
   uniform float refract;
+  uniform float edgeNoise;
+  uniform float edgeNoiseScale;
+  uniform float time;
+
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
 
   void main() {
     vec2 imgUv = (vUv - 0.5) * coverScale + 0.5;
 
     float d = texture2D(tDye, vUv).r;
-    float mask = step(threshold, d);
+    // wobble the cutoff per-pixel so the hard step produces a torn liquid
+    // edge instead of a smooth gaussian outline; the dense core of the trail
+    // stays well above the highest wobbled threshold, so the interior of the
+    // reveal remains coherent
+    // three octaves: broad finger-like lobes + mid wobble + fine tear,
+    // drifting slowly in time so the edge crawls like liquid
+    vec2 np = vUv * edgeNoiseScale + vec2(time * 0.11, -time * 0.07);
+    float n = vnoise(np) * 0.5
+            + vnoise(np * 2.7 + 13.7) * 0.33
+            + vnoise(np * 5.9 + 41.3) * 0.17;
+    float th = threshold * mix(1.0 - edgeNoise, 1.0 + edgeNoise, n);
+    float mask = step(th, d);
 
     vec2 vel = texture2D(tVelocity, vUv).xy;
     vec2 revealUv = imgUv + vel * refract * mask;
@@ -369,6 +394,9 @@ function main() {
     tVelocity: { value: null },
     coverScale: { value: new THREE.Vector2(1, 1) },
     threshold: { value: CONFIG.threshold },
+    edgeNoise: { value: CONFIG.edgeNoise },
+    edgeNoiseScale: { value: CONFIG.edgeNoiseScale },
+    time: { value: 0 },
     refract: { value: CONFIG.refract },
   });
 
@@ -402,11 +430,12 @@ function main() {
     if (e.touches.length > 0) onMove(e.touches[0].clientX, e.touches[0].clientY);
   }, { passive: true });
 
-  function splat(x, y, dx, dy, amount) {
+  function splat(x, y, dx, dy, amount, radiusScale) {
     // velocity
     splatMat.uniforms.uTarget.value = velocity.read.texture;
     splatMat.uniforms.aspectRatio.value = window.innerWidth / window.innerHeight;
     splatMat.uniforms.point.value.set(x, y);
+    splatMat.uniforms.radius.value = CONFIG.splatRadius * (radiusScale || 1.0);
     splatMat.uniforms.color.value.set(dx, dy, 0);
     blit(splatMat, velocity.write);
     velocity.swap();
@@ -432,7 +461,8 @@ function main() {
     const amt = amount / n;
     for (let i = 1; i <= n; i++) {
       const t = i / n;
-      splat(x0 + dx * t, y0 + dy * t, fx, fy, amt);
+      // jitter the brush size along the stroke so the trail edge is organic
+      splat(x0 + dx * t, y0 + dy * t, fx, fy, amt, 0.75 + Math.random() * 0.55);
     }
   }
 
@@ -523,6 +553,7 @@ function main() {
   function render() {
     compositeMat.uniforms.tDye.value = dye.read.texture;
     compositeMat.uniforms.tVelocity.value = velocity.read.texture;
+    compositeMat.uniforms.time.value = performance.now() / 1000;
     blit(compositeMat, null);
   }
 
@@ -549,4 +580,4 @@ try {
 } catch (e) {
   console.error(e);
   fail();
-}
+      }
