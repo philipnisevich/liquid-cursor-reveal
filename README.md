@@ -42,7 +42,7 @@ Then open the page and move your cursor.
 - `main.js` — fluid sim + composite shader
 - `three.module.min.js` — not vendored; three.js r160 (MIT) loads from the
   jsdelivr CDN via the import map in `index.html`
-- `portrait.jpg`, `helmet.jpg` — the two layers (AI-generated placeholders,
+- `images.js` — the two layers embedded as base64 data URIs (AI-generated placeholders,
   not assets from the original site)
 
 ## Credit
