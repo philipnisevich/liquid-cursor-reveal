@@ -301,6 +301,7 @@ function main() {
   const dye = createDoubleFBO(dyeSize.w, dyeSize.h);
 
   const simTexel = new THREE.Vector2(1 / simSize.w, 1 / simSize.h);
+  const dyeTexel = new THREE.Vector2(1 / dyeSize.w, 1 / dyeSize.h);
 
   // ---- shader materials -------------------------------------------------
   function program(frag, uniforms) {
@@ -475,11 +476,35 @@ function main() {
     blit(vorticityMat, velocity.write);
     velocity.swap();
 
+    // advect velocity with the raw splat force still in it, before the
+    // pressure projection (plain advection: smooth, no sharpening)
+    advectMat.uniforms.texelSize.value = simTexel;
+    advectMat.uniforms.uVelocity.value = velocity.read.texture;
+    advectMat.uniforms.uSource.value = velocity.read.texture;
+    advectMat.uniforms.dissipation.value = velDecay;
+    advectMat.uniforms.bfecc.value = 0.0;
+    blit(advectMat, velocity.write);
+    velocity.swap();
+
+    // advect dye; the dye grid's own texel size keeps the streak where the
+    // stroke put it instead of flinging it downwind
+    advectMat.uniforms.texelSize.value = dyeTexel;
+    advectMat.uniforms.uVelocity.value = velocity.read.texture;
+    advectMat.uniforms.uSource.value = dye.read.texture;
+    advectMat.uniforms.dissipation.value = dyeDecay;
+    advectMat.uniforms.bfecc.value = 0.0;
+    blit(advectMat, dye.write);
+    dye.swap();
+    advectMat.uniforms.texelSize.value = simTexel;
+
     // divergence
     divergenceMat.uniforms.uVelocity.value = velocity.read.texture;
     blit(divergenceMat, divergence);
 
-    // pressure solve
+    // pressure solve from a clean field each frame
+    renderer.setRenderTarget(pressure.read);
+    renderer.clear(true, false, false);
+    renderer.setRenderTarget(null);
     pressureMat.uniforms.uDivergence.value = divergence.texture;
     for (let i = 0; i < CONFIG.pressureIterations; i++) {
       pressureMat.uniforms.uPressure.value = pressure.read.texture;
@@ -492,22 +517,6 @@ function main() {
     gradientMat.uniforms.uVelocity.value = velocity.read.texture;
     blit(gradientMat, velocity.write);
     velocity.swap();
-
-    // advect velocity (plain advection: smooth, no sharpening)
-    advectMat.uniforms.uVelocity.value = velocity.read.texture;
-    advectMat.uniforms.uSource.value = velocity.read.texture;
-    advectMat.uniforms.dissipation.value = velDecay;
-    advectMat.uniforms.bfecc.value = 0.0;
-    blit(advectMat, velocity.write);
-    velocity.swap();
-
-    // advect dye
-    advectMat.uniforms.uVelocity.value = velocity.read.texture;
-    advectMat.uniforms.uSource.value = dye.read.texture;
-    advectMat.uniforms.dissipation.value = dyeDecay;
-    advectMat.uniforms.bfecc.value = 0.0;
-    blit(advectMat, dye.write);
-    dye.swap();
   }
 
   function render() {
