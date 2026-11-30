@@ -1,30 +1,34 @@
 // liquid cursor reveal
 // A recreation of the landonorris.com hero effect (built by OFF+BRAND):
 // a GPU Navier-Stokes fluid simulation is driven by the pointer, the fluid's
-// density field is hard-thresholded (step) into a mask, and that mask reveals
-// a second layer underneath the base image. The fluid dissipates, so the
-// reveal "heals" closed again.
+// density field is thresholded into a mask, and that mask reveals a second
+// layer underneath the base image. The fluid dissipates, so the reveal
+// "heals" closed again.
 //
-// Written from scratch on three.js. No assets or code from the original site.
+// Motion and mask tuning follow noth.in's fluid reveal: no vorticity
+// confinement, a thin brush, slow density dissipation, and a clean
+// smoothstep mask with no artificial edge noise. The torn-liquid edge comes
+// from the fluid simulation itself, not from shader noise.
+//
+// Written from scratch on three.js. No assets or code from either site.
 
 import * as THREE from 'three';
 import { PORTRAIT_SRC, HELMET_SRC } from './images.js';
 
 const CONFIG = {
-  simResolution: 160,       // velocity/pressure grid (short side)
-  dyeResolution: 768,       // density field resolution (short side)
-  dt: 0.014,                // fixed timestep, matches the original's 0.014
-  pressureIterations: 22,
-  curl: 22,                 // vorticity confinement: swirls the trail into eddies
-  velocityDissipation: 0.96,
-  densityDissipation: 0.972, // ~ the original's 0.96: how fast the reveal heals
-  mouseForce: 6000,         // applied to the uv delta directly (per frame)
-  splatRadius: 0.010,       // gaussian splat radius (uv^2 units): broad brush
-  splatAmount: 1.2,         // dye injected per frame of movement
-  threshold: 0.07,          // step() cutoff for the mask (~ original's 0.1)
-  edgeNoise: 0.85,          // per-pixel threshold wobble: ragged torn edge
-  edgeNoiseScale: 8.0,      // spatial frequency of the largest edge lobes
-  refract: 0.00015,         // uv distortion inside the revealed region
+  simResolution: 256,       // velocity/pressure grid (short side)
+  dyeResolution: 512,       // density field resolution (short side)
+  dt: 0.016,                // fixed timestep
+  pressureIterations: 20,
+  curl: 0,                  // vorticity confinement off: calm flow, no eddies
+  velocityDissipation: 0.962,
+  densityDissipation: 0.988, // slow fade: the reveal lingers like a puddle
+  mouseForce: 5900,         // applied to the uv delta directly (per frame)
+  splatRadius: 0.00006,     // gaussian splat radius (uv^2 units): thin brush
+  splatAmount: 1.0,         // dye injected per frame of movement
+  revealSize: 3.9,          // dye gain before the mask cutoff
+  edgeSoftness: 0.5,        // smoothstep lower edge (on dye * revealSize)
+  edgeWidth: 0.01,          // smoothstep band: near-hard edge, still anti-aliased
 };
 
 const VERT = /* glsl */ `
@@ -35,8 +39,7 @@ const VERT = /* glsl */ `
   }
 `;
 
-// Semi-Lagrangian advection with BFECC error correction (sharper, closer to
-// the original, which ships an isBFECC uniform).
+// Semi-Lagrangian advection with optional BFECC error correction.
 const ADVECT_FRAG = /* glsl */ `
   precision highp float;
   varying vec2 vUv;
@@ -194,45 +197,23 @@ const COMPOSITE_FRAG = /* glsl */ `
   uniform sampler2D tBase;
   uniform sampler2D tReveal;
   uniform sampler2D tDye;
-  uniform sampler2D tVelocity;
   uniform vec2 coverScale;   // maps screen uv -> image uv (cover fit)
-  uniform float threshold;
-  uniform float refract;
-  uniform float edgeNoise;
-  uniform float edgeNoiseScale;
-  uniform float time;
-
-  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float vnoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-  }
+  uniform float revealSize;
+  uniform float edgeSoftness;
+  uniform float edgeWidth;
 
   void main() {
     vec2 imgUv = (vUv - 0.5) * coverScale + 0.5;
 
     float d = texture2D(tDye, vUv).r;
-    // wobble the cutoff per-pixel so the hard step produces a torn liquid
-    // edge instead of a smooth gaussian outline; the dense core of the trail
-    // stays well above the highest wobbled threshold, so the interior of the
-    // reveal remains coherent
-    // three octaves: broad finger-like lobes + mid wobble + fine tear,
-    // drifting slowly in time so the edge crawls like liquid
-    vec2 np = vUv * edgeNoiseScale + vec2(time * 0.11, -time * 0.07);
-    float n = vnoise(np) * 0.5
-            + vnoise(np * 2.7 + 13.7) * 0.33
-            + vnoise(np * 5.9 + 41.3) * 0.17;
-    float th = threshold * mix(1.0 - edgeNoise, 1.0 + edgeNoise, n);
-    float mask = step(th, d);
-
-    vec2 vel = texture2D(tVelocity, vUv).xy;
-    vec2 revealUv = imgUv + vel * refract * mask;
+    // clean liquid edge: the fluid's own ragged silhouette, amplified and
+    // cut by a near-hard smoothstep. no added noise, so the edge only moves
+    // when the fluid does
+    float raw = d * revealSize;
+    float mask = clamp(smoothstep(edgeSoftness, edgeSoftness + edgeWidth, raw), 0.0, 1.0);
 
     vec4 base = texture2D(tBase, imgUv);
-    vec4 reveal = texture2D(tReveal, revealUv);
+    vec4 reveal = texture2D(tReveal, imgUv);
 
     // lift the reveal layer so it reads clearly against the base
     float lum = dot(reveal.rgb, vec3(0.299, 0.587, 0.114));
@@ -391,13 +372,10 @@ function main() {
     tBase: { value: null },
     tReveal: { value: null },
     tDye: { value: null },
-    tVelocity: { value: null },
     coverScale: { value: new THREE.Vector2(1, 1) },
-    threshold: { value: CONFIG.threshold },
-    edgeNoise: { value: CONFIG.edgeNoise },
-    edgeNoiseScale: { value: CONFIG.edgeNoiseScale },
-    time: { value: 0 },
-    refract: { value: CONFIG.refract },
+    revealSize: { value: CONFIG.revealSize },
+    edgeSoftness: { value: CONFIG.edgeSoftness },
+    edgeWidth: { value: CONFIG.edgeWidth },
   });
 
   function updateCoverScale(imgAspect) {
@@ -413,7 +391,7 @@ function main() {
   // ---- pointer -----------------------------------------------------------
   const pointer = {
     x: 0.5, y: 0.5,   // latest pointer position
-    px: 0.5, py: 0.5, // last splatted position
+    px: 0.5, py: 0.5, // position at the last splat
     moved: false,
     interacted: false,
   };
@@ -430,12 +408,12 @@ function main() {
     if (e.touches.length > 0) onMove(e.touches[0].clientX, e.touches[0].clientY);
   }, { passive: true });
 
-  function splat(x, y, dx, dy, amount, radiusScale) {
+  function splat(x, y, dx, dy, amount) {
     // velocity
     splatMat.uniforms.uTarget.value = velocity.read.texture;
     splatMat.uniforms.aspectRatio.value = window.innerWidth / window.innerHeight;
     splatMat.uniforms.point.value.set(x, y);
-    splatMat.uniforms.radius.value = CONFIG.splatRadius * (radiusScale || 1.0);
+    splatMat.uniforms.radius.value = CONFIG.splatRadius;
     splatMat.uniforms.color.value.set(dx, dy, 0);
     blit(splatMat, velocity.write);
     velocity.swap();
@@ -444,26 +422,6 @@ function main() {
     splatMat.uniforms.color.value.set(amount, amount, amount);
     blit(splatMat, dye.write);
     dye.swap();
-  }
-
-  // splat along the segment from the last splatted position to the latest
-  // pointer position, so fast drags leave a continuous liquid trail
-  function splatSegment(x0, y0, x1, y1, amount) {
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 0.0001) return;
-    const n = Math.min(24, Math.max(1, Math.ceil(dist / 0.004)));
-    // spread force and dye across the sub-splats so segment length doesn't
-    // multiply what one frame of movement injects
-    const fx = (dx * CONFIG.mouseForce) / n;
-    const fy = (dy * CONFIG.mouseForce) / n;
-    const amt = amount / n;
-    for (let i = 1; i <= n; i++) {
-      const t = i / n;
-      // jitter the brush size along the stroke so the trail edge is organic
-      splat(x0 + dx * t, y0 + dy * t, fx, fy, amt, 0.75 + Math.random() * 0.55);
-    }
   }
 
   // intro sweep so the effect demos itself on load (stops on first real input)
@@ -500,13 +458,15 @@ function main() {
     }
 
     if (pointer.moved) {
-      splatSegment(pointer.px, pointer.py, pointer.x, pointer.y, CONFIG.splatAmount);
+      const dx = pointer.x - pointer.px;
+      const dy = pointer.y - pointer.py;
+      splat(pointer.x, pointer.y, dx * CONFIG.mouseForce, dy * CONFIG.mouseForce, CONFIG.splatAmount);
       pointer.px = pointer.x;
       pointer.py = pointer.y;
       pointer.moved = false;
     }
 
-    // curl + vorticity confinement
+    // curl + vorticity confinement (curl: 0 keeps the flow calm)
     curlMat.uniforms.uVelocity.value = velocity.read.texture;
     blit(curlMat, curl);
 
@@ -533,15 +493,15 @@ function main() {
     blit(gradientMat, velocity.write);
     velocity.swap();
 
-    // advect velocity (BFECC keeps the swirl sharp)
+    // advect velocity (plain advection: smooth, no sharpening)
     advectMat.uniforms.uVelocity.value = velocity.read.texture;
     advectMat.uniforms.uSource.value = velocity.read.texture;
     advectMat.uniforms.dissipation.value = velDecay;
-    advectMat.uniforms.bfecc.value = 1.0;
+    advectMat.uniforms.bfecc.value = 0.0;
     blit(advectMat, velocity.write);
     velocity.swap();
 
-    // advect dye (plain advection keeps the mask smooth, no holes)
+    // advect dye
     advectMat.uniforms.uVelocity.value = velocity.read.texture;
     advectMat.uniforms.uSource.value = dye.read.texture;
     advectMat.uniforms.dissipation.value = dyeDecay;
@@ -552,8 +512,6 @@ function main() {
 
   function render() {
     compositeMat.uniforms.tDye.value = dye.read.texture;
-    compositeMat.uniforms.tVelocity.value = velocity.read.texture;
-    compositeMat.uniforms.time.value = performance.now() / 1000;
     blit(compositeMat, null);
   }
 
@@ -580,4 +538,4 @@ try {
 } catch (e) {
   console.error(e);
   fail();
-      }
+}
