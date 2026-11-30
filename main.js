@@ -263,41 +263,42 @@ function main() {
   }
 
   // ---- render targets ---------------------------------------------------
-  function createFBO(w, h) {
+  function createFBO(w, h, filter) {
+    const f = filter || THREE.LinearFilter;
     return new THREE.WebGLRenderTarget(w, h, {
       wrapS: THREE.ClampToEdgeWrapping,
       wrapT: THREE.ClampToEdgeWrapping,
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
+      minFilter: f,
+      magFilter: f,
       format: THREE.RGBAFormat,
       type: rtType,
       depthBuffer: false,
       stencilBuffer: false,
     });
   }
-  function createDoubleFBO(w, h) {
-    const a = createFBO(w, h);
-    const b = createFBO(w, h);
+  function createDoubleFBO(w, h, filter) {
+    const a = createFBO(w, h, filter);
+    const b = createFBO(w, h, filter);
     return {
       read: a, write: b,
       swap() { const t = this.read; this.read = this.write; this.write = t; },
     };
   }
 
+  // the reference uses SQUARE fluid grids regardless of canvas aspect
+  // (256x256 sim, 512x512 dye): advection distances are isotropic in uv,
+  // which is part of how the streak spreads and sloshes the way it does
   function resolution(shortSide) {
-    const aspect = window.innerWidth / window.innerHeight;
-    return aspect >= 1
-      ? { w: Math.round(shortSide * aspect), h: shortSide }
-      : { w: shortSide, h: Math.round(shortSide / aspect) };
+    return { w: shortSide, h: shortSide };
   }
 
   const simSize = resolution(CONFIG.simResolution);
   const dyeSize = resolution(CONFIG.dyeResolution);
 
   const velocity = createDoubleFBO(simSize.w, simSize.h);
-  const pressure = createDoubleFBO(simSize.w, simSize.h);
-  const divergence = createFBO(simSize.w, simSize.h);
-  const curl = createFBO(simSize.w, simSize.h);
+  const pressure = createDoubleFBO(simSize.w, simSize.h, THREE.NearestFilter);
+  const divergence = createFBO(simSize.w, simSize.h, THREE.NearestFilter);
+  const curl = createFBO(simSize.w, simSize.h, THREE.NearestFilter);
   const dye = createDoubleFBO(dyeSize.w, dyeSize.h);
 
   const simTexel = new THREE.Vector2(1 / simSize.w, 1 / simSize.h);
@@ -315,11 +316,16 @@ function main() {
     });
   }
 
+  // NOTE: advection dt is 1.0, matching the reference bundle (its uDt is
+  // initialized to 1 and never reassigned). The fluid moves vel * texelSize
+  // per frame, not 0.016 * vel * texelSize: that ~60x stronger advection is
+  // what makes the reveal slosh and spread like water instead of drawing a
+  // thin static line.
   const advectMat = program(ADVECT_FRAG, {
     uVelocity: { value: null },
     uSource: { value: null },
     texelSize: { value: simTexel },
-    dt: { value: CONFIG.dt },
+    dt: { value: 1.0 },
     dissipation: { value: 1.0 },
     bfecc: { value: 1.0 },
   });
