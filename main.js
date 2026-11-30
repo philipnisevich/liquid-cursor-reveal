@@ -24,7 +24,7 @@ const CONFIG = {
   velocityDissipation: 0.962,
   densityDissipation: 0.988, // slow fade: the reveal lingers like a puddle
   mouseForce: 5900,         // applied to the uv delta directly (per frame)
-  splatRadius: 0.00006,     // gaussian splat radius (uv^2 units): thin brush
+  splatRadius: 0.001,        // gaussian splat radius (uv^2 units): matches the reference's on-screen brush size (their fluid canvas is 3x the viewport tall, so their 6e-5 uv radius is ~16x larger in pixels)
   splatAmount: 1.0,         // dye injected per frame of movement
   revealSize: 3.9,          // dye gain before the mask cutoff
   edgeSoftness: 0.5,        // smoothstep lower edge (on dye * revealSize)
