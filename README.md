@@ -2,25 +2,28 @@
 
 A recreation of the hero effect on [landonorris.com](https://landonorris.com/)
 (built by OFF+BRAND): the pointer drives a real GPU fluid simulation, the
-fluid's density field is hard-thresholded into a mask, and the mask tears the
+fluid's density field is thresholded into a mask, and the mask tears the
 base portrait open to reveal a second layer underneath. The fluid dissipates,
 so the reveal closes back up.
+
+Motion and edge tuning follow [noth.in](https://www.noth.in/): no vorticity
+confinement, a thin brush, slow dissipation, and a clean smoothstep mask with
+no artificial edge noise. The torn-liquid edge comes from the fluid itself.
 
 **Live demo:** served from this repo via GitHub Pages.
 
 ## How it works
 
 - three.js WebGL2 app, half-float ping-pong render targets.
-- Navier-Stokes solver: BFECC advection, vorticity confinement, divergence,
-  Jacobi pressure solve, pressure-gradient subtraction. Pointer movement
-  injects velocity and dye into the field.
-- The composite shader samples the dye texture and computes
-  `mask = step(threshold, dye)`. The fluid's soft blobby field plus the hard
-  threshold is what makes the wet liquid edge.
-- Inside the mask, the reveal layer's UVs are distorted by the fluid velocity
-  for a refraction feel.
-- The reveal heals because the dye field decays every frame
-  (`densityDissipation`).
+- Navier-Stokes solver: semi-Lagrangian advection, divergence, Jacobi
+  pressure solve, pressure-gradient subtraction. Vorticity confinement is
+  off (`curl: 0`), so the flow stays calm instead of swirling. Pointer
+  movement injects velocity and dye into the field.
+- The composite shader amplifies the dye (`revealSize`) and cuts it with a
+  near-hard `smoothstep`. The ragged liquid edge is the fluid's own
+  silhouette; there is no noise in the mask.
+- The reveal heals slowly because the dye field decays every frame
+  (`densityDissipation: 0.988`), so a stroke lingers like a puddle.
 
 Tunables live in `CONFIG` at the top of `main.js`.
 
@@ -47,11 +50,11 @@ Then open the page and move your cursor.
 
 ## Credit
 
-Effect inspired by landonorris.com (site by OFF+BRAND). This is an original
-reimplementation written from scratch: no code or assets from the original
-site are used. The fluid solver follows the classic GPU "stable fluids"
-approach (Jos Stam) as popularized by Pavel Dobryakov's WebGL fluid
-simulation.
+Effect inspired by landonorris.com (site by OFF+BRAND), with motion tuning
+inspired by noth.in. This is an original reimplementation written from
+scratch: no code or assets from either site are used. The fluid solver
+follows the classic GPU "stable fluids" approach (Jos Stam) as popularized
+by Pavel Dobryakov's WebGL fluid simulation.
 
 ## License
 
