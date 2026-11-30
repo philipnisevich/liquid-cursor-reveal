@@ -428,18 +428,11 @@ function main() {
   // intro sweep so the effect demos itself on load (stops on first real input)
   const intro = { t: 0, active: true, lastX: 0.5, lastY: 0.5 };
 
-  // frame-rate aware dissipation: CONFIG values are per 60fps frame
-  let lastTime = performance.now();
-  function decayFactor(perFrame) {
-    const now = performance.now();
-    const elapsed = Math.min(100, now - lastTime);
-    return Math.pow(perFrame, elapsed / (CONFIG.dt * 1000));
-  }
-
+  // flat per-frame dissipation, matching the reference (noth.in): the sim
+  // advances one fixed step per frame, so decay is per frame too
   function step() {
-    const velDecay = decayFactor(CONFIG.velocityDissipation);
-    const dyeDecay = decayFactor(CONFIG.densityDissipation);
-    lastTime = performance.now();
+    const velDecay = CONFIG.velocityDissipation;
+    const dyeDecay = CONFIG.densityDissipation;
     // intro autopilot
     if (intro.active) {
       if (pointer.interacted) { intro.active = false; }
