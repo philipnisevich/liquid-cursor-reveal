@@ -10,7 +10,7 @@ Motion and edge tuning follow [noth.in](https://www.noth.in/): no vorticity
 confinement, a thin brush, slow dissipation, and a clean smoothstep mask with
 no artificial edge noise. The torn-liquid edge comes from the fluid itself.
 
-**Live demo:** served from this repo via GitHub Pages.
+**Live demo:** https://philipnisevich.github.io/liquid-cursor-reveal/
 
 ## How it works
 
